@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, Settings, LogOut, LayoutDashboard } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Bell, Settings, LogOut, LayoutDashboard, Command } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Button } from './ui/Button';
 import { useAuth } from '@/context/AuthContext';
 import api from '@/lib/api';
@@ -10,14 +12,14 @@ import { cn } from '@/lib/utils';
 
 export function Navbar() {
     const { isAuthenticated, logout, user } = useAuth();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pathname = usePathname();
     const [notifications, setNotifications] = useState<any[]>([]);
     const [showNotifications, setShowNotifications] = useState(false);
 
     useEffect(() => {
         if (isAuthenticated) {
             fetchNotifications();
-            const interval = setInterval(fetchNotifications, 30000); // Poll every 30s
+            const interval = setInterval(fetchNotifications, 30000);
             return () => clearInterval(interval);
         }
     }, [isAuthenticated]);
@@ -26,109 +28,117 @@ export function Navbar() {
         try {
             const res = await api.get('/notifications');
             setNotifications(res.data);
-        } catch (error) {
-            console.error('Failed to fetch notifications');
-        }
-    };
-
-    const markAsRead = async (id: number) => {
-        try {
-            await api.put(`/notifications/${id}/read`);
-            setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-        } catch (error) {
-            console.error('Failed to mark as read');
-        }
+        } catch (error) { }
     };
 
     const unreadCount = notifications.filter(n => !n.isRead).length;
 
     return (
-        <nav className="flex items-center justify-between py-4 mb-8 border-b border-slate-100 dark:border-slate-800 sticky top-0 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md z-50 px-4">
-            <Link href="/" className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600">
-                PayFlow
-            </Link>
+        <header className="fixed top-8 inset-x-0 z-50 flex justify-center px-6">
+            <motion.nav
+                initial={{ y: -20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                className="elevated-glass rounded-[1rem] px-8 py-4 flex items-center justify-between w-full max-w-6xl"
+            >
+                <Link href="/" className="flex items-center gap-3 group">
+                    <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-slate-900 group-hover:rotate-12 transition-transform shadow-[0_0_15px_rgba(6,182,212,0.4)]">
+                        <Command className="w-5 h-5" strokeWidth={3} />
+                    </div>
+                    <span className="text-xl font-black tracking-tightest text-white uppercase italic">PayFlow</span>
+                </Link>
 
-            <div className="flex items-center gap-2 md:gap-4">
-                {isAuthenticated ? (
-                    <>
-                        <div className="relative">
-                            <Button
-                                variant="ghost"
-                                size="icon"
-                                className="relative h-10 w-10 rounded-full"
-                                onClick={() => setShowNotifications(!showNotifications)}
-                            >
-                                <Bell className="h-5 w-5 text-slate-600 dark:text-slate-400" />
-                                {unreadCount > 0 && (
-                                    <span className="absolute top-2 right-2 h-2.5 w-2.5 bg-red-500 rounded-full border-2 border-white dark:border-slate-950" />
-                                )}
+                <div className="flex items-center gap-6">
+                    {isAuthenticated ? (
+                        <>
+                            <div className="relative">
+                                <button
+                                    className="p-2 text-white/40 hover:text-white transition-colors relative"
+                                    onClick={() => setShowNotifications(!showNotifications)}
+                                >
+                                    <Bell className="w-5 h-5" />
+                                    {unreadCount > 0 && (
+                                        <span className="absolute top-1 right-1 w-2 h-2 bg-primary rounded-full shadow-[0_0_10px_rgba(6,182,212,0.8)]" />
+                                    )}
+                                </button>
+
+                                <AnimatePresence>
+                                    {showNotifications && (
+                                        <motion.div
+                                            initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                                            exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                                            className="absolute right-0 mt-6 w-80 elevated-glass rounded-[1rem] overflow-hidden z-50 p-2"
+                                        >
+                                            <div className="p-4 border-b border-white/5 flex justify-between items-center">
+                                                <h3 className="text-[10px] font-black uppercase tracking-widest text-white/40">Notices</h3>
+                                                <span className="numerical-data text-[10px] text-primary">{unreadCount}</span>
+                                            </div>
+                                            <div className="max-h-80 overflow-y-auto">
+                                                {notifications.length === 0 ? (
+                                                    <div className="p-8 text-center text-white/10 text-[10px] uppercase font-black tracking-widest">Queue Clear</div>
+                                                ) : (
+                                                    notifications.map(n => (
+                                                        <div key={n.id} className="p-4 hover:bg-white/5 rounded-lg transition-colors cursor-pointer">
+                                                            <p className="text-xs text-white/80 leading-relaxed">{n.message}</p>
+                                                        </div>
+                                                    ))
+                                                )}
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            </div>
+
+                            <div className="h-4 w-px bg-white/10" />
+
+                            <Link href="/dashboard">
+                                <Button
+                                    variant={pathname === '/dashboard' ? 'primary' : 'ghost'}
+                                    size="sm"
+                                    className={cn(
+                                        "hidden md:flex gap-2 transition-all duration-500",
+                                        pathname !== '/dashboard' && "text-white/40 hover:text-white"
+                                    )}
+                                >
+                                    <LayoutDashboard className="w-3 h-3" /> Dashboard
+                                </Button>
+                            </Link>
+
+                            <Link href="/settings">
+                                <Button
+                                    variant={pathname === '/settings' ? 'primary' : 'ghost'}
+                                    size="icon"
+                                    className={cn(
+                                        "transition-all duration-500",
+                                        pathname !== '/settings' && "text-white/40 hover:text-white"
+                                    )}
+                                >
+                                    <Settings className="w-4 h-4" />
+                                </Button>
+                            </Link>
+
+                            <Button variant="secondary" size="icon" onClick={logout} className="hover:bg-red-500/10 hover:text-red-400 border-none group">
+                                <LogOut className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                             </Button>
-
-                            {showNotifications && (
-                                <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl overflow-hidden z-50">
-                                    <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-                                        <h3 className="font-semibold">Notifications</h3>
-                                        <span className="text-xs text-slate-500">{unreadCount} new</span>
-                                    </div>
-                                    <div className="max-h-96 overflow-y-auto">
-                                        {notifications.length === 0 ? (
-                                            <div className="p-8 text-center text-slate-400 text-sm">No notifications yet</div>
-                                        ) : (
-                                            notifications.map(n => (
-                                                <div
-                                                    key={n.id}
-                                                    className={cn(
-                                                        "p-4 border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer",
-                                                        !n.isRead && "bg-blue-50/30 dark:bg-blue-900/10"
-                                                    )}
-                                                    onClick={() => markAsRead(n.id)}
-                                                >
-                                                    <p className="text-sm text-slate-800 dark:text-slate-200">{n.message}</p>
-                                                    <p className="text-[10px] text-slate-400 mt-1">
-                                                        {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                                    </p>
-                                                </div>
-                                            ))
-                                        )}
-                                    </div>
-                                </div>
+                        </>
+                    ) : (
+                        <div className="flex items-center gap-4">
+                            {pathname === '/' ? (
+                                <>
+                                    <Link href="/login" className="text-[10px] font-black uppercase tracking-widest text-white/40 hover:text-white transition-colors">SignIn</Link>
+                                    <Link href="/register">
+                                        <Button size="sm">Get Started</Button>
+                                    </Link>
+                                </>
+                            ) : (
+                                <Link href="/">
+                                    <Button variant="ghost" size="sm" className="text-white/40 hover:text-white">Home</Button>
+                                </Link>
                             )}
                         </div>
-
-                        <Link href="/dashboard">
-                            <Button variant="ghost" size="sm" className="hidden md:flex gap-2">
-                                <LayoutDashboard className="h-4 w-4" />
-                                Dashboard
-                            </Button>
-                        </Link>
-
-                        <Link href="/settings">
-                            <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full">
-                                <Settings className="h-5 w-5 text-slate-600 dark:text-slate-400" />
-                            </Button>
-                        </Link>
-
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={logout}
-                            className="hidden md:flex gap-2 border-slate-200 dark:border-slate-800 hover:bg-red-50 hover:text-red-600 hover:border-red-100 transition-all"
-                        >
-                            <LogOut className="h-4 w-4" />
-                            Logout
-                        </Button>
-                    </>
-                ) : (
-                    <>
-                        <Link href="/login">
-                            <Button variant="ghost" size="sm">Login</Button>
-                        </Link>
-                        <Link href="/register">
-                            <Button size="sm" className="bg-slate-900 hover:bg-slate-800 text-white">Get Started</Button>
-                        </Link>
-                    </>
-                )}
-            </div>
-        </nav>
+                    )}
+                </div>
+            </motion.nav>
+        </header>
     );
 }

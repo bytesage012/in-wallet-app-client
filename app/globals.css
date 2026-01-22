@@ -1,52 +1,100 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f8fafc;
-  /* Slate-50 */
-  --foreground: #0f172a;
-  /* Slate-900 */
-  --primary: #4f46e5;
-  /* Indigo-600 */
-  --primary-foreground: #ffffff;
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --border: #e2e8f0;
-  /* Slate-200 */
+@theme {
+  --color-background: #020617;
+  /* obsidian-black / slate-950 */
+  --color-foreground: #f8fafc;
+  /* slate-50 */
+
+  --color-primary: #06b6d4;
+  /* electric cyan */
+  --color-secondary: #8b5cf6;
+  /* hyper-violet */
+  --color-accent: #22d3ee;
+  /* cyan-400 */
+
+  --color-surface: rgba(15, 23, 42, 0.7);
+  /* elevated obsidian */
+  --color-surface-hover: rgba(30, 41, 59, 0.8);
+
+  --radius-xl: 1rem;
+  /* 16px as requested */
+  --radius-2xl: 1.5rem;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #020617;
-    /* Slate-950 */
-    --foreground: #f8fafc;
-    /* Slate-50 */
-    --primary: #6366f1;
-    /* Indigo-500 */
-    --primary-foreground: #ffffff;
-    --card: #0f172a;
-    /* Slate-900 */
-    --card-foreground: #f8fafc;
-    --border: #1e293b;
-    /* Slate-800 */
+@layer base {
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-primary/30 selection:text-white;
+    min-height: 100vh;
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* Mesh Gradient Foundation */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background:
+      radial-gradient(at 0% 0%, rgba(6, 182, 212, 0.15) 0px, transparent 50%),
+      radial-gradient(at 50% 0%, rgba(139, 92, 246, 0.1) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.15) 0px, transparent 50%);
+    background-color: #020617;
+    z-index: -1;
   }
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer components {
+  .elevated-glass {
+    @apply backdrop-blur-[12px] bg-white/[0.03] border border-white/[0.08];
+    box-shadow:
+      0 4px 6px -1px rgba(0, 0, 0, 0.1),
+      0 2px 4px -1px rgba(0, 0, 0, 0.06),
+      0 20px 25px -5px rgba(0, 0, 0, 0.1),
+      0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  }
+
+  .status-badge {
+    @apply px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border flex items-center gap-2;
+  }
+
+  .numerical-data {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    @apply tabular-nums tracking-tighter;
+  }
+
+  .mesh-shimmer {
+    background: linear-gradient(90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.05) 50%,
+        rgba(255, 255, 255, 0) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 2s infinite linear;
+  }
 }
 
-/* Custom Utilities for Glassmorphism */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.7);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.5);
+@keyframes shimmer {
+  0% {
+    background-position: -100% 0;
+  }
+
+  100% {
+    background-position: 100% 0;
+  }
 }
 
-.dark .glass-panel {
-  background: rgba(15, 23, 42, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-white/5 rounded-full hover:bg-white/10 transition-colors;
 }

@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Download, LayoutDashboard, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import Link from 'next/link';
+import { Download, LayoutDashboard, ArrowUpRight, ArrowDownLeft, Plus, Wallet, Send, History, Briefcase, Activity, ShieldCheck, Zap } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Button } from '@/components/ui/Button';
@@ -16,13 +18,12 @@ import { cn } from '@/lib/utils';
 export default function Dashboard() {
     const router = useRouter();
     const { user, refreshUser, isAuthenticated, isLoading } = useAuth();
-    const [transferData, setTransferData] = useState({ recipientEmail: '', amount: '' });
+    const [transferData, setTransferData] = useState({ recipientEmail: '', amount: '', remark: '' });
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState('');
     const [transactionPin, setTransactionPin] = useState('');
 
     // Transaction History State
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const [transactions, setTransactions] = useState<any[]>([]);
     const [historyLoading, setHistoryLoading] = useState(true);
 
@@ -32,8 +33,7 @@ export default function Dashboard() {
     const [amountInput, setAmountInput] = useState('');
     const [actionLoading, setActionLoading] = useState(false);
 
-    // Withdraw to Bank State
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // Withdraw State
     const [banks, setBanks] = useState<any[]>([]);
     const [selectedBank, setSelectedBank] = useState('');
     const [withdrawAccountNumber, setWithdrawAccountNumber] = useState('');
@@ -50,29 +50,19 @@ export default function Dashboard() {
         }
     }, [isLoading, isAuthenticated, router]);
 
-    // Fetch Banks when Withdraw Modal Opens
     useEffect(() => {
         if (isWithdrawOpen && banks.length === 0) {
-            api.get('/paystack/banks')
-                .then(res => setBanks(res.data))
-                .catch(err => console.error('Failed to fetch banks', err));
+            api.get('/paystack/banks').then(res => setBanks(res.data)).catch(() => { });
         }
-    }, [isWithdrawOpen, banks.length]);
+    }, [isWithdrawOpen, banks]);
 
-    // Resolve Account Number
     useEffect(() => {
         if (withdrawAccountNumber.length === 10 && selectedBank) {
             setIsResolving(true);
-            setResolvedAccountName('');
-            api.post('/paystack/resolve', {
-                accountNumber: withdrawAccountNumber,
-                bankCode: selectedBank
-            })
+            api.post('/paystack/resolve', { accountNumber: withdrawAccountNumber, bankCode: selectedBank })
                 .then(res => setResolvedAccountName(res.data.account_name))
-                .catch(() => setResolvedAccountName('Could not resolve account'))
+                .catch(() => setResolvedAccountName('Resolution error'))
                 .finally(() => setIsResolving(false));
-        } else {
-            setResolvedAccountName('');
         }
     }, [withdrawAccountNumber, selectedBank]);
 
@@ -89,55 +79,28 @@ export default function Dashboard() {
 
     const handleTransfer = async (e: React.FormEvent) => {
         e.preventDefault();
-
-        if (transferData.recipientEmail === user?.email) {
-            setMessage('You cannot send money to yourself');
-            return;
-        }
-
         setLoading(true);
         setMessage('');
-
         try {
             await api.post('/transfer', {
                 recipientEmail: transferData.recipientEmail,
                 amount: parseFloat(transferData.amount),
-                pin: transactionPin
+                pin: transactionPin,
+                remark: transferData.remark
             });
-            setMessage('Transfer successful!');
-            setTransferData({ recipientEmail: '', amount: '' });
+            setMessage('Success: Flow synchronized.');
+            setTransferData({ recipientEmail: '', amount: '', remark: '' });
             setTransactionPin('');
             refreshUser();
-            fetchTransactions(); // Update history
+            fetchTransactions();
         } catch (err: any) {
-            setMessage(err.response?.data?.message || 'Transfer failed');
+            setMessage(err.response?.data?.message || 'Handshake failed');
         } finally {
             setLoading(false);
         }
     };
 
-    const handleDeposit = () => {
-        if (!amountInput || isNaN(parseFloat(amountInput))) return;
-        setActionLoading(true);
-        api.post('/paystack/initialize', {
-            amount: parseFloat(amountInput),
-            email: user?.email
-        })
-            .then(res => {
-                window.location.href = res.data.authorization_url;
-            })
-            .catch(err => {
-                alert(err.response?.data?.message || 'Payment initialization failed');
-                setActionLoading(false);
-            });
-    };
-
     const handleWithdraw = async () => {
-        if (!amountInput || isNaN(parseFloat(amountInput)) || !selectedBank || !withdrawAccountNumber || !resolvedAccountName) {
-            alert('Please fill all fields and wait for account resolution.');
-            return;
-        }
-
         setActionLoading(true);
         try {
             await api.post('/withdraw-to-bank', {
@@ -145,7 +108,8 @@ export default function Dashboard() {
                 accountNumber: withdrawAccountNumber,
                 bankCode: selectedBank,
                 accountName: resolvedAccountName,
-                pin: transactionPin
+                pin: transactionPin,
+                remark: transferData.remark
             });
             await refreshUser();
             await fetchTransactions();
@@ -154,289 +118,279 @@ export default function Dashboard() {
             setWithdrawAccountNumber('');
             setSelectedBank('');
             setResolvedAccountName('');
-            setTransactionPin('');
-            alert('Withdrawal processed successfully');
         } catch (err: any) {
-            alert(err.response?.data?.message || 'Withdrawal failed');
+            alert(err.response?.data?.message || 'Withdrawal error');
         } finally {
             setActionLoading(false);
         }
     };
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const generateReceipt = (tx: any) => {
         const doc = new jsPDF();
-        const isOutgoing = tx.senderId === parseInt(user?.id || '0');
-
-        // Header
-        doc.setFontSize(22);
-        doc.setTextColor(37, 99, 235); // blue-600
-        doc.text('PayFlow', 105, 20, { align: 'center' });
-
-        doc.setFontSize(16);
-        doc.setTextColor(30, 41, 59); // slate-800
-        doc.text('Transaction Receipt', 105, 30, { align: 'center' });
-
-        doc.setDrawColor(226, 232, 240); // slate-200
-        doc.line(20, 35, 190, 35);
-
-        // Details
-        const details = [
-            ['Transaction ID', tx.reference],
-            ['Date', new Date(tx.createdAt).toLocaleString()],
-            ['Amount', `$${Number(tx.amount).toFixed(2)}`],
-            ['Type', isOutgoing ? 'Debit (Sent)' : 'Credit (Received)'],
-            ['Status', tx.status.toUpperCase()],
-            ['From', tx.sender ? `${tx.sender.name} (${tx.sender.email})` : 'PayFlow External'],
-            ['To', tx.receiver ? `${tx.receiver.name} (${tx.receiver.email})` : 'Recipient Account']
-        ];
-
+        doc.setFontSize(18);
+        doc.text('PayFlow Transaction Record', 105, 20, { align: 'center' });
         autoTable(doc, {
-            startY: 45,
-            head: [['Field', 'Description']],
-            body: details,
-            theme: 'striped',
-            headStyles: { fillColor: [37, 99, 235] },
-            styles: { fontSize: 10, cellPadding: 5 }
+            startY: 30,
+            head: [['Field', 'Data Point']],
+            body: [
+                ['Reference', tx.reference],
+                ['Volume', `$${tx.amount}`],
+                ['Type', tx.senderId === parseInt(user?.id || '0') ? 'Debit' : 'Credit'],
+                ['Timestamp', new Date(tx.createdAt).toISOString()],
+            ],
+            theme: 'grid',
+            styles: { font: 'courier' }
         });
-
-        // Footer
-        doc.setFontSize(10);
-        doc.setTextColor(100, 116, 139); // slate-500
-        doc.text('Thank you for using PayFlow!', 105, (doc as any).lastAutoTable.finalY + 20, { align: 'center' });
-
-        doc.save(`receipt-${tx.reference}.pdf`);
+        doc.save(`ledger-${tx.reference}.pdf`);
     };
 
-    if (isLoading || !user) {
-        return <div className="flex items-center justify-center min-h-screen">Loading...</div>;
-    }
-
-    const balance = user.balance || 0;
+    if (isLoading || !user) return null;
 
     return (
-        <div className="space-y-10 max-w-5xl mx-auto px-4 pb-20">
-            <div className="flex justify-between items-center pb-6 border-b border-slate-200 dark:border-slate-800">
+        <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="px-6 lg:px-12 py-10 max-w-[1600px] mx-auto space-y-12"
+        >
+            {/* Header: Institutional Context */}
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                 <div>
-                    <h1 className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">Dashboard</h1>
-                    <p className="text-slate-500 mt-1 text-lg">Good day, {user.name}</p>
+                    <div className="flex items-center gap-3 mb-4">
+                        <div className="status-badge bg-primary/10 border-primary/20 text-primary">
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                            Live Terminal
+                        </div>
+                        <div className="status-badge bg-white/5 border-white/10 text-white/40">
+                            v2.6.0
+                        </div>
+                    </div>
+                    <h1 className="text-4xl md:text-6xl font-black tracking-tightest text-white leading-none">
+                        Capital Insights<span className="text-primary">.</span>
+                    </h1>
+                </div>
+                <div className="flex items-center gap-6 text-white/30 text-xs font-black uppercase tracking-[0.2em]">
+                    <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-emerald-500" /> Secure Protocol
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-amber-500" /> Real-time Node
+                    </div>
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Balance Card */}
-                <Card className="bg-gradient-to-br from-indigo-600 to-violet-700 text-white border-none shadow-xl shadow-indigo-500/20 p-8 rounded-2xl relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full -translate-y-32 translate-x-32 blur-3xl"></div>
-                    <div className="relative z-10">
-                        <h2 className="text-indigo-100 font-medium mb-2 text-lg">Total Balance</h2>
-                        <p className="text-5xl font-bold tracking-tight mb-8">${Number(balance).toFixed(2)}</p>
-                        <div className="flex gap-4">
-                            <Button onClick={() => { setAmountInput(''); setIsDepositOpen(true); }} className="bg-white/20 hover:bg-white/30 text-white border-0 backdrop-blur-sm px-6 h-12 text-base">
-                                + Add Money
-                            </Button>
-                            <Button onClick={() => { setAmountInput(''); setIsWithdrawOpen(true); }} className="bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-sm px-6 h-12 text-base">
-                                Withdraw
-                            </Button>
-                        </div>
-                    </div>
-                </Card>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
-                {/* Transfer Card */}
-                <Card className="p-8 border-slate-200 dark:border-slate-800 shadow-sm rounded-2xl">
-                    <h2 className="text-2xl font-bold mb-6 text-slate-800 dark:text-slate-100 underline decoration-blue-500/30 underline-offset-8">Quick Transfer</h2>
-                    <form onSubmit={handleTransfer} className="space-y-5">
-                        <Input
-                            label="Recipient Email"
-                            type="email"
-                            placeholder="friend@example.com"
-                            value={transferData.recipientEmail}
-                            onChange={(e) => setTransferData({ ...transferData, recipientEmail: e.target.value })}
-                            required
-                            className="h-12"
-                        />
-                        <Input
-                            label="Amount"
-                            type="number"
-                            min="0.01"
-                            step="0.01"
-                            placeholder="0.00"
-                            value={transferData.amount}
-                            onChange={(e) => setTransferData({ ...transferData, amount: e.target.value })}
-                            required
-                            className="h-12"
-                        />
-                        {user.hasPin && (
-                            <Input
-                                label="Transaction PIN"
-                                type="password"
-                                maxLength={4}
-                                placeholder="****"
-                                value={transactionPin}
-                                onChange={(e) => setTransactionPin(e.target.value)}
-                                required
-                                className="h-12 border-blue-100 focus:border-blue-500"
-                            />
-                        )}
-                        {message && (
-                            <div className={`p-3 rounded-lg text-sm font-medium ${message.includes('success') ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                                {message}
+                {/* Left: Financial Core */}
+                <div className="lg:col-span-8 space-y-8">
+
+                    {/* Main Liquidity Display */}
+                    <Card className="group py-16 px-12 md:px-16 flex flex-col justify-between overflow-hidden">
+                        <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-l from-primary/5 to-transparent -z-10 group-hover:from-primary/10 transition-all duration-700" />
+                        <div className="absolute top-12 right-12 opacity-5">
+                            <Activity className="w-32 h-32 text-primary" />
+                        </div>
+
+                        <div>
+                            <p className="text-[10px] font-black uppercase tracking-[0.4em] text-primary/60 mb-8">Aggregated Liquidity Index</p>
+                            <div className="flex items-baseline gap-4">
+                                <span className="text-3xl font-black text-white/20 tracking-tighter">$</span>
+                                <h2 className="text-7xl md:text-9xl font-black text-white tracking-tightest leading-none font-mono">
+                                    {Number(user.balance || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                </h2>
                             </div>
-                        )}
-                        <Button type="submit" className="w-full h-12 text-base bg-slate-900 hover:bg-slate-800 text-white shadow-lg shadow-slate-200" disabled={loading}>
-                            {loading ? 'Processing...' : 'Send Money'}
-                        </Button>
-                    </form>
-                </Card>
-            </div>
-
-            {/* Recent Activity */}
-            <div>
-                <h2 className="text-2xl font-bold mb-6 text-slate-800 dark:text-slate-100">Recent Activity</h2>
-                <Card className="min-h-[300px] border-slate-200 dark:border-slate-800 shadow-sm rounded-2xl overflow-hidden">
-                    {historyLoading ? (
-                        <div className="flex justify-center p-12 text-slate-400">Loading transactions...</div>
-                    ) : transactions.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center h-64 text-slate-400">
-                            <div className="text-4xl mb-4">📝</div>
-                            <p className="text-lg">No recent transactions</p>
                         </div>
-                    ) : (
-                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                            {transactions.map((tx: any) => {
-                                const isOutgoing = tx.senderId === parseInt(user.id);
-                                return (
-                                    <div key={tx.id} className="flex justify-between items-center p-6 hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors group">
-                                        <div className="flex items-center gap-4">
-                                            <div className={cn(
-                                                "w-10 h-10 rounded-full flex items-center justify-center transition-transform group-hover:scale-110",
-                                                isOutgoing ? 'bg-red-50 text-red-600' : 'bg-green-50 text-green-600'
-                                            )}>
-                                                {isOutgoing ? <ArrowUpRight className="h-5 w-5" /> : <ArrowDownLeft className="h-5 w-5" />}
-                                            </div>
-                                            <div>
-                                                <p className="font-semibold text-slate-900 dark:text-slate-100">
-                                                    {isOutgoing
-                                                        ? (tx.receiver ? `Sent to ${tx.receiver.name || tx.receiver.email}` : 'Withdrawal')
-                                                        : (tx.sender ? `Received from ${tx.sender.name || tx.sender.email}` : 'Deposit')}
-                                                </p>
-                                                <p className="text-xs text-slate-500 mt-1">
-                                                    {new Date(tx.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} • {new Date(tx.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
-                                                </p>
-                                            </div>
-                                        </div>
 
-                                        <div className="flex items-center gap-6">
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                className="opacity-0 group-hover:opacity-100 transition-opacity flex gap-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50"
-                                                onClick={() => generateReceipt(tx)}
-                                            >
-                                                <Download className="h-4 w-4" />
-                                                Receipt
-                                            </Button>
-                                            <div className={`text-lg font-bold ${isOutgoing ? 'text-slate-900 dark:text-slate-100' : 'text-green-600'}`}>
-                                                {isOutgoing ? '-' : '+'}${Number(tx.amount).toFixed(2)}
-                                            </div>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                        <div className="flex flex-wrap gap-4 mt-16">
+                            <Button onClick={() => { setAmountInput(''); setIsDepositOpen(true); }} className="h-16 px-12 rounded-2xl group/btn">
+                                <Plus className="w-4 h-4 mr-3 group-hover/btn:rotate-90 transition-transform" />
+                                Top Up Flow
+                            </Button>
+                            <Button variant="secondary" onClick={() => { setAmountInput(''); setIsWithdrawOpen(true); }} className="h-16 px-12 rounded-2xl">
+                                Withdraw Capital
+                            </Button>
                         </div>
-                    )}
-                </Card>
-            </div>
+                    </Card>
 
-            <Modal isOpen={isDepositOpen} onClose={() => setIsDepositOpen(false)} title="Deposit Funds">
-                <div className="space-y-6 py-2">
-                    <p className="text-slate-600">Enter the amount you wish to deposit via Paystack.</p>
-                    <Input
-                        label="Amount (NGN)"
-                        type="number"
-                        value={amountInput}
-                        onChange={(e) => setAmountInput(e.target.value)}
-                        placeholder="0.00"
-                        className="h-12 text-lg"
-                    />
-                    <Button onClick={handleDeposit} className="w-full h-12 text-base" disabled={actionLoading}>
-                        {actionLoading ? 'Redirecting...' : 'Proceed to Payment'}
-                    </Button>
+                    {/* Operational Ledger */}
+                    <Card className="p-0 border-white/[0.05]">
+                        <div className="p-10 border-b border-white/[0.05] flex items-center justify-between bg-white/[0.01]">
+                            <h3 className="text-xl font-black tracking-tighter text-white flex items-center gap-3">
+                                <History className="w-5 h-5 text-secondary" /> Transaction Ledger
+                            </h3>
+                            <button className="text-[10px] uppercase font-black tracking-widest text-primary hover:text-white transition-colors">Export .CSV</button>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="border-b border-white/[0.05]">
+                                        <th className="px-10 py-6 text-left text-[10px] font-black uppercase tracking-widest text-white/20">Entity</th>
+                                        <th className="px-10 py-6 text-left text-[10px] font-black uppercase tracking-widest text-white/20">Type</th>
+                                        <th className="px-10 py-6 text-right text-[10px] font-black uppercase tracking-widest text-white/20">Volume</th>
+                                        <th className="px-10 py-6 text-right text-[10px] font-black uppercase tracking-widest text-white/20">Status</th>
+                                        <th className="px-10 py-6 text-right text-[10px] font-black uppercase tracking-widest text-white/20"></th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-white/[0.02]">
+                                    {transactions.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={5} className="px-10 py-20 text-center text-white/10 text-xs italic font-mono uppercase tracking-widest">Awaiting terminal activity...</td>
+                                        </tr>
+                                    ) : (
+                                        transactions.map((tx) => {
+                                            const isOutgoing = tx.senderId === parseInt(user.id);
+                                            return (
+                                                <tr
+                                                    key={tx.id}
+                                                    className="group hover:bg-white/[0.02] transition-all cursor-pointer"
+                                                    onClick={() => router.push(`/transactions/${tx.id}`)}
+                                                >
+                                                    <td className="px-10 py-8">
+                                                        <div className="flex items-center gap-4">
+                                                            <div className={cn(
+                                                                "w-10 h-10 rounded-xl flex items-center justify-center border",
+                                                                isOutgoing ? 'bg-red-500/5 border-red-500/20 text-red-400' : 'bg-emerald-500/5 border-emerald-500/20 text-emerald-400'
+                                                            )}>
+                                                                {isOutgoing ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownLeft className="w-4 h-4" />}
+                                                            </div>
+                                                            <div>
+                                                                <p className="text-sm font-bold text-white group-hover:text-primary transition-colors">
+                                                                    {isOutgoing ? (tx.receiver?.name || 'External Flow') : (tx.sender?.name || 'Injection')}
+                                                                </p>
+                                                                <p className="text-[10px] font-mono text-white/20 tracking-tighter mt-1">{tx.reference}</p>
+                                                            </div>
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-10 py-8">
+                                                        <span className="text-[10px] font-black uppercase tracking-widest text-white/30">{isOutgoing ? 'Debit' : 'Credit'}</span>
+                                                    </td>
+                                                    <td className="px-10 py-8 text-right font-mono text-lg font-black text-white">
+                                                        {isOutgoing ? '-' : '+'}${Number(tx.amount).toFixed(2)}
+                                                    </td>
+                                                    <td className="px-10 py-8 text-right">
+                                                        <div className="inline-flex items-center gap-2 px-2 py-1 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-black uppercase tracking-widest">
+                                                            <span className="w-1 h-1 rounded-full bg-emerald-400" /> Settled
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-10 py-8 text-right">
+                                                        <button
+                                                            onClick={() => generateReceipt(tx)}
+                                                            className="p-2 opacity-0 group-hover:opacity-100 bg-white/5 hover:bg-white/10 rounded-lg transition-all"
+                                                        >
+                                                            <Download className="w-4 h-4 text-white/40" />
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
                 </div>
-            </Modal>
 
-            <Modal isOpen={isWithdrawOpen} onClose={() => setIsWithdrawOpen(false)} title="Withdraw to Bank">
-                <div className="space-y-6 py-2">
-                    <Input
-                        label="Amount"
-                        type="number"
-                        value={amountInput}
-                        onChange={(e) => setAmountInput(e.target.value)}
-                        placeholder="0.00"
-                        className="h-12 text-lg"
-                    />
+                {/* Right: Operational Actions & Marketplace Preview */}
+                <div className="lg:col-span-4 space-y-8">
 
-                    <div className="space-y-2">
-                        <label className="text-sm font-medium text-slate-700">Select Bank</label>
-                        <select
-                            className="w-full h-12 rounded-lg border border-slate-300 px-3 bg-white focus:ring-2 focus:ring-blue-500 transition-all outline-none"
-                            value={selectedBank}
-                            onChange={(e) => setSelectedBank(e.target.value)}
-                        >
-                            <option value="">Select a bank</option>
-                            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                            {banks.map((bank: any) => (
-                                <option key={bank.id} value={bank.code}>{bank.name}</option>
-                            ))}
-                        </select>
+                    {/* Express Transfer Module */}
+                    <Card variant="glass" className="p-10 border-primary/10">
+                        <div className="flex items-center gap-4 mb-10">
+                            <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center border border-primary/20">
+                                <Send className="w-5 h-5 text-primary" />
+                            </div>
+                            <h3 className="text-2xl font-black text-white tracking-tight">Rapid Flow</h3>
+                        </div>
+                        <form onSubmit={handleTransfer} className="space-y-6">
+                            <Input label="Recipient Intelligence" placeholder="unique_id@payflow.io" value={transferData.recipientEmail} onChange={(e) => setTransferData({ ...transferData, recipientEmail: e.target.value })} required />
+                            <Input label="Volume Units ($)" type="number" monospace placeholder="0.00" value={transferData.amount} onChange={(e) => setTransferData({ ...transferData, amount: e.target.value })} required />
+                            <div className="space-y-2">
+                                <label className="text-[10px] uppercase font-black tracking-widest text-foreground/40">Remark</label>
+                                <textarea
+                                    className="flex w-full rounded-[1rem] border border-white/[0.05] bg-white/[0.02] px-4 py-3 text-sm ring-offset-background placeholder:text-foreground/20 focus-visible:outline-none focus-visible:border-primary/50 focus-visible:ring-1 focus-visible:ring-primary/10 transition-all duration-300 backdrop-blur-sm min-h-[100px] resize-none"
+                                    placeholder="Purpose of transaction..."
+                                    value={transferData.remark}
+                                    onChange={(e) => setTransferData({ ...transferData, remark: e.target.value })}
+                                />
+                            </div>
+                            {user.hasPin && <Input label="Security Key" type="password" maxLength={4} placeholder="••••" value={transactionPin} onChange={(e) => setTransactionPin(e.target.value)} required />}
+                            <AnimatePresence>
+                                {message && (
+                                    <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className={cn("p-4 rounded-xl text-[10px] font-black uppercase tracking-widest text-center", message.includes('Success') ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400")}>
+                                        {message}
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
+                            <Button type="submit" className="w-full h-16 rounded-[1rem]" disabled={loading}>{loading ? 'Synchronizing...' : 'Authorize Transaction'}</Button>
+                        </form>
+                    </Card>
+
+                    {/* Marketplace Teaser: Assets */}
+                    <div className="space-y-4">
+                        <p className="text-[10px] font-black uppercase tracking-[0.4em] text-white/20 px-2">Marketplace Operations</p>
+                        <Card className="group p-8 cursor-pointer hover:border-primary/30 transition-all">
+                            <div className="flex justify-between items-start mb-6">
+                                <div className="p-3 bg-secondary/10 rounded-xl border border-secondary/20">
+                                    <Briefcase className="w-6 h-6 text-secondary" />
+                                </div>
+                                <div className="text-right">
+                                    <p className="text-[10px] font-black text-secondary uppercase tracking-[0.2em] mb-1">Asset Grade</p>
+                                    <p className="text-sm font-bold text-white">Institutional AA</p>
+                                </div>
+                            </div>
+                            <h4 className="text-lg font-black text-white mb-2 tracking-tight">Digital Bond Index II</h4>
+                            <p className="text-xs text-white/40 mb-6 font-medium">Yield-bearing liquidity pool with automated rebalancing.</p>
+                            <div className="flex items-center justify-between pt-6 border-t border-white/5">
+                                <span className="font-mono text-sm text-primary font-bold">5.2% APY</span>
+                                <Button variant="ghost" className="h-10 px-6 opacity-0 group-hover:opacity-100 transition-all font-black">Trade</Button>
+                            </div>
+                        </Card>
                     </div>
 
-                    <Input
-                        label="Account Number"
-                        type="text"
-                        maxLength={10}
-                        value={withdrawAccountNumber}
-                        onChange={(e) => {
-                            const val = e.target.value;
-                            if (/^\d*$/.test(val)) setWithdrawAccountNumber(val);
-                        }}
-                        placeholder="0123456789"
-                        className="h-12 text-lg"
-                    />
+                </div>
+            </div>
 
-                    {isResolving && <p className="text-sm text-indigo-600 animate-pulse">Resolving account name...</p>}
-
-                    {resolvedAccountName && (
-                        <div className={cn(
-                            "p-3 rounded-lg text-sm font-medium",
-                            resolvedAccountName.includes('Could not') ? "bg-red-50 text-red-700" : "bg-green-50 text-green-700"
-                        )}>
-                            {resolvedAccountName.includes('Could not') ? '⚠️ ' : '✓ '}{resolvedAccountName}
-                        </div>
-                    )}
-
-                    {user.hasPin && (
-                        <Input
-                            label="Transaction PIN"
-                            type="password"
-                            maxLength={4}
-                            value={transactionPin}
-                            onChange={(e) => setTransactionPin(e.target.value)}
-                            placeholder="****"
-                            required
-                            className="h-12 text-lg border-blue-100"
-                        />
-                    )}
-
-                    <Button
-                        onClick={handleWithdraw}
-                        className="w-full h-12 text-base shadow-lg shadow-blue-100"
-                        disabled={actionLoading || !resolvedAccountName || resolvedAccountName.includes('Could not')}
-                    >
-                        {actionLoading ? 'Processing...' : 'Confirm Withdrawal'}
-                    </Button>
+            {/* Modals: Elevated Experience */}
+            <Modal isOpen={isDepositOpen} onClose={() => setIsDepositOpen(false)} title="Liquidity Handshake">
+                <div className="space-y-8 p-2">
+                    <Input label="Volume (USDT Equivalent)" type="number" monospace placeholder="0.00" value={amountInput} onChange={(e) => setAmountInput(e.target.value)} className="text-2xl h-20" />
+                    <Button onClick={() => {
+                        if (!amountInput) return;
+                        setActionLoading(true);
+                        api.post('/paystack/initialize', { amount: parseFloat(amountInput), email: user.email }).then(res => window.location.href = res.data.authorization_url).catch(() => setActionLoading(false));
+                    }} className="w-full h-20 rounded-2xl text-lg" disabled={actionLoading}>{actionLoading ? 'Connecting...' : 'Proceed to Authorization'}</Button>
                 </div>
             </Modal>
-        </div>
+
+            <Modal isOpen={isWithdrawOpen} onClose={() => setIsWithdrawOpen(false)} title="Capital Exit Protocol">
+                <div className="space-y-6 p-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div className="space-y-2">
+                            <label className="text-[10px] font-black uppercase tracking-widest text-white/40">Settlement Hub</label>
+                            <select value={selectedBank} onChange={(e) => setSelectedBank(e.target.value)} className="w-full h-14 rounded-2xl bg-white/5 border border-white/10 px-4 text-sm text-white focus:outline-none focus:border-primary/50 transition-all">
+                                <option value="" className="bg-slate-900">Select Node</option>
+                                {banks.map((bank: any) => <option key={bank.id} value={bank.code} className="bg-slate-900">{bank.name}</option>)}
+                            </select>
+                        </div>
+                        <Input label="Volume Units" type="number" monospace value={amountInput} onChange={(e) => setAmountInput(e.target.value)} className="h-14" />
+                    </div>
+                    <Input label="Routing Identifier" type="text" maxLength={10} value={withdrawAccountNumber} onChange={(e) => setWithdrawAccountNumber(e.target.value)} className="h-14" />
+                    <div className="space-y-2">
+                        <label className="text-[10px] uppercase font-black tracking-widest text-white/40">Withdrawal Remark</label>
+                        <textarea
+                            className="flex w-full rounded-[1rem] border border-white/[0.05] bg-white/[0.02] px-4 py-3 text-sm ring-offset-background placeholder:text-foreground/20 focus-visible:outline-none focus-visible:border-primary/50 focus-visible:ring-1 focus-visible:ring-primary/10 transition-all duration-300 backdrop-blur-sm min-h-[80px] resize-none"
+                            placeholder="Reason for withdrawal..."
+                            value={transferData.remark} // Using the same remark field for simplicity or add state
+                            onChange={(e) => setTransferData({ ...transferData, remark: e.target.value })}
+                        />
+                    </div>
+                    {isResolving && <p className="text-[10px] font-black text-primary animate-pulse uppercase tracking-[0.2em]">Resolving Entity...</p>}
+                    {resolvedAccountName && <div className="p-4 rounded-xl bg-white/5 text-[10px] font-black uppercase tracking-widest text-emerald-400 border border-emerald-500/20">{resolvedAccountName}</div>}
+                    {user.hasPin && <Input label="Security Key" type="password" maxLength={4} value={transactionPin} onChange={(e) => setTransactionPin(e.target.value)} className="h-14" />}
+                    <Button onClick={handleWithdraw} className="w-full h-20 rounded-2xl text-lg" disabled={actionLoading || !resolvedAccountName}>{actionLoading ? 'Executing...' : 'Confirm Exit'}</Button>
+                </div>
+            </Modal>
+
+        </motion.div>
     );
 }

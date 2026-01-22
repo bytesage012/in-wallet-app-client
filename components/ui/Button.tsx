@@ -1,38 +1,43 @@
+'use client';
+
 import React from 'react';
+import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 
-
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-    variant?: 'primary' | 'secondary' | 'outline' | 'ghost';
+    variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'glass';
     size?: 'sm' | 'md' | 'lg' | 'icon';
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     ({ className, variant = 'primary', size = 'md', ...props }, ref) => {
         const variants = {
-            primary: 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:opacity-90 shadow-lg shadow-blue-500/30',
-            secondary: 'bg-slate-800 text-white hover:bg-slate-700',
-            outline: 'border-2 border-slate-200 hover:bg-slate-100 text-slate-900',
-            ghost: 'hover:bg-slate-100 text-slate-700',
+            primary: 'bg-primary text-slate-900 shadow-[0_0_20px_rgba(6,182,212,0.3)] hover:shadow-[0_0_30px_rgba(6,182,212,0.5)] font-black',
+            secondary: 'bg-white/[0.05] text-white hover:bg-white/[0.1] border border-white/[0.05]',
+            outline: 'border border-white/[0.1] hover:border-primary/50 text-foreground backdrop-blur-sm',
+            ghost: 'hover:bg-white/[0.05] text-foreground/70 hover:text-foreground',
+            glass: 'elevated-glass text-white hover:bg-white/[0.1]',
         };
 
         const sizes = {
-            sm: 'px-3 py-1.5 text-sm',
-            md: 'px-5 py-2.5 text-base',
-            lg: 'px-8 py-3 text-lg',
-            icon: 'p-2',
+            sm: 'px-4 py-2 text-xs',
+            md: 'px-6 py-3 text-sm',
+            lg: 'px-8 py-4 text-base',
+            icon: 'p-3',
         };
 
         return (
-            <button
-                ref={ref}
+            <motion.button
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.98 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 20 }}
                 className={cn(
-                    'inline-flex items-center justify-center rounded-xl font-medium transition-all duration-200 active:scale-95 disabled:opacity-50 disabled:pointer-events-none',
+                    'inline-flex items-center justify-center rounded-[1rem] transition-all disabled:opacity-50 disabled:pointer-events-none uppercase tracking-widest text-[10px] font-black',
                     variants[variant],
                     sizes[size],
                     className
                 )}
-                {...props}
+                {...props as any}
             />
         );
     }
